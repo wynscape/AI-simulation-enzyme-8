@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enzyme Kinetics Interactive</title>
+    <style>
+        :root {
+            --bg-color: #ffffff;
+            --text-color: #222;
+            --line-color: #bf00ff; /* Bright Purple */
+            --axis-color: #000000;
+            --grid-color: #f4f4f4;
+            --card-shadow: 0 4px 20px rgba(0,0,0,0.06);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #fafafa;
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+            min-height: 100vh;
+        }
+
+        .container {
+            background-color: var(--bg-color);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: var(--card-shadow);
+            max-width: 500px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        /* Header Styling */
+        h1 {
+            margin: 0;
+            text-align: center;
+            font-weight: 700;
+            font-size: 1.3rem;
+            color: #000;
+            line-height: 1.2;
+        }
+
+        .sub-heading {
+            text-align: center;
+            font-size: 0.65rem; /* ~50% of 1.3rem */
+            color: rgba(0, 0, 0, 0.5); /* 50% lighter */
+            margin-bottom: 25px;
+            font-weight: 500;
+        }
+
+        /* Controls */
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .label-bold {
+            font-weight: 700;
+            font-size: 0.8rem;
+            margin-bottom: 5px;
+            color: #333;
+        }
+
+        select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background: #fff;
+            font-size: 0.9rem;
+            color: #333;
+            width: 100%;
+            outline: none;
+        }
+
+        /* Graph Area */
+        .graph-wrapper {
+            position: relative;
+            width: 100%;
+            padding-top: 75%; /* Aspect Ratio */
+            margin-bottom: 20px;
+        }
+
+        .canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Labels */
+        .axis-label {
+            position: absolute;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #000;
+            white-space: nowrap;
+            background: rgba(255,255,255,0.7); /* Slight backing to prevent line clash */
+            padding: 0 2px;
+            pointer-events: none;
+        }
+
+        #y-label {
+            top: -5px;
+            left: 15px; /* Shifted left */
+            text-align: left;
+        }
+
+        #x-label {
+            bottom: 5px;
+            right: 0;
+            text-align: right;
+        }
+
+        .watermark {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: rgba(0, 0, 0, 0.03); /* Faint grey */
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Explanation Box */
+        .explanation-box {
+            background-color: #000;
+            color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        .explanation-box ul {
+            padding-left: 15px;
+            margin: 0;
+        }
+
+        .explanation-box li {
+            margin-bottom: 8px;
+        }
+        
+        .explanation-box li:last-child {
+            margin-bottom: 0;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Enzyme - Graphs of Enzyme Kinetics</h1>
+        <div class="sub-heading">Biology@RI</div>
+
+        <div class="controls">
+            <div class="control-group">
+                <div class="label-bold">y axis (dependent variable)</div>
+                <select id="y-axis" onchange="updateInteractive()">
+                    <option value="rate">Rate of Reaction</option>
+                    <option value="sub_conc">Substrate Concentration</option>
+                    <option value="prod_conc">Product Concentration</option>
+                    <option value="vol_prod">Volume of Product</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <div class="label-bold">x axis (independent variable)</div>
+                <select id="x-axis" onchange="updateInteractive()">
+                    <option value="time">Time</option>
+                    <option value="sub_conc">Substrate Concentration</option>
+                    <option value="enz_conc">Enzyme Concentration</option>
+                    <option value="ph">pH</option>
+                    <option value="temp">Temperature</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="graph-wrapper">
+            <div class="watermark">AI@RI</div>
+            <div class="canvas-container">
+                <canvas id="graphCanvas"></canvas>
+            </div>
+            <!-- Labels placed carefully to not obscure axes -->
+            <div id="y-label" class="axis-label">Rate</div>
+            <div id="x-label" class="axis-label">Time</div>
+        </div>
+
+        <div class="explanation-box" id="explanation-text">
+            <!-- Dynamic Text -->
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('graphCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Internal resolution
+        const logicalWidth = 500;
+        const logicalHeight = 375;
+        canvas.width = logicalWidth;
+        canvas.height = logicalHeight;
+
+        const margin = { top: 30, right: 30, bottom: 30, left: 30 };
+        const graphW = logicalWidth - margin.left - margin.right;
+        const graphH = logicalHeight - margin.top - margin.bottom;
+
+        function updateInteractive() {
+            const yVar = document.getElementById('y-axis').value;
+            const xVar = document.getElementById('x-axis').value;
+
+            // Update Labels (No Units)
+            document.getElementById('y-label').textContent = getLabelName(yVar);
+            document.getElementById('x-label').textContent = getLabelName(xVar);
+
+            // Draw
+            ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+            
+            drawGrid();
+            const graphType = drawCurve(xVar, yVar); // Returns type string for explanation
+            drawAxes(); // Axes on top of line
+
+            // Update Text
+            updateExplanation(xVar, yVar, graphType);
+        }
+
+        function getLabelName(val) {
+            const map = {
+                "rate": "Rate of Reaction",
+                "sub_conc": "Substrate Conc",
+                "prod_conc": "Product Conc",
+                "vol_prod": "Vol of Product",
+                "ph": "pH",
+                "temp": "Temperature",
+                "time": "Time",
+                "enz_conc": "Enzyme Conc"
+            };
+            return map[val];
+        }
+
+        function drawGrid() {
+            ctx.beginPath();
+            ctx.strokeStyle = "#f4f4f4";
+            ctx.lineWidth = 1;
+
+            for (let i = 0; i <= 10; i++) {
+                // X grid
+                let x = margin.left + (graphW * i / 10);
+                ctx.moveTo(x, margin.top);
+                ctx.lineTo(x, logicalHeight - margin.bottom);
+
+                // Y grid
+                let y = margin.top + (graphH * i / 10);
+                ctx.moveTo(margin.left, y);
+                ctx.lineTo(logicalWidth - margin.right, y);
+            }
+            ctx.stroke();
+        }
+
+        function drawAxes() {
+            ctx.beginPath();
+            ctx.strokeStyle = "#000000";
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = "round";
+
+            // Y Axis
+            ctx.moveTo(margin.left, logicalHeight - margin.bottom);
+            ctx.lineTo(margin.left, margin.top);
+            // Y Arrow
+            ctx.moveTo(margin.left - 4, margin.top + 6);
+            ctx.lineTo(margin.left, margin.top);
+            ctx.lineTo(margin.left + 4, margin.top + 6);
+
+            // X Axis
+            ctx.moveTo(margin.left, logicalHeight - margin.bottom);
+            ctx.lineTo(logicalWidth - margin.right, logicalHeight - margin.bottom);
+            // X Arrow
+            ctx.moveTo(logicalWidth - margin.right - 6, logicalHeight - margin.bottom - 4);
+            ctx.lineTo(logicalWidth - margin.right, logicalHeight - margin.bottom);
+            ctx.lineTo(logicalWidth - margin.right - 6, logicalHeight - margin.bottom + 4);
+
+            ctx.stroke();
+        }
+
+        function drawCurve(xVar, yVar) {
+            ctx.beginPath();
+            ctx.strokeStyle = "#bf00ff"; // Bright Purple
+            ctx.lineWidth = 4; 
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            const steps = 300;
+            let type = "standard"; // standard, rare
+            let valid = true;
+
+            for (let i = 0; i <= steps; i++) {
+                let xNorm = i / steps; 
+                let yNorm = 0;
+
+                // --- LOGIC ---
+                
+                // 1. Rate vs [S] (Michaelis Menten)
+                if (yVar === 'rate' && xVar === 'sub_conc') {
+                    yNorm = (1.05 * xNorm) / (0.12 + xNorm);
+                }
+                
+                // 2. Rate vs [Enz] (Linear)
+                else if (yVar === 'rate' && xVar === 'enz_conc') {
+                    yNorm = xNorm;
+                }
+
+                // 3. Rate vs Temp (Skewed Bell)
+                else if (yVar === 'rate' && xVar === 'temp') {
+                    // Smooth skewed curve
+                    if (xNorm > 0.9) yNorm = 0;
+                    else {
+                        // Rise (exponential-ish) then Sharp fall
+                        // xNorm 0 to 1 represents approx 0 to 60+ degrees
+                        // Peak at 0.7
+                        if (xNorm < 0.7) {
+                           yNorm = Math.exp(2.5 * (xNorm - 0.7)); 
+                        } else {
+                           // Smooth rapid drop
+                           let d = (xNorm - 0.7)/0.2;
+                           yNorm = Math.exp(-10 * d * d);
+                        }
+                    }
+                }
+
+                // 4. Rate vs pH (Symmetric Bell)
+                else if (yVar === 'rate' && xVar === 'ph') {
+                    // Peak at 0.5, Low at 0 and 1
+                    yNorm = Math.exp(-25 * Math.pow(xNorm - 0.5, 2));
+                }
+
+                // 5. Product vs Time
+                else if ((yVar === 'vol_prod' || yVar === 'prod_conc') && xVar === 'time') {
+                    yNorm = 1 - Math.exp(-6 * xNorm);
+                }
+
+                // 6. Substrate vs Time
+                else if (yVar === 'sub_conc' && xVar === 'time') {
+                    yNorm = Math.exp(-6 * xNorm);
+                }
+
+                // --- RARE / PRELIM COMBINATIONS ---
+
+                // 7. Rate vs Time (Decay)
+                else if (yVar === 'rate' && xVar === 'time') {
+                    // Rate drops as [S] drops
+                    yNorm = Math.exp(-6 * xNorm);
+                    type = "rare_rate_time";
+                }
+
+                // 8. Product vs Temp (Fixed time) - looks like Rate vs Temp
+                else if ((yVar === 'vol_prod' || yVar === 'prod_conc') && xVar === 'temp') {
+                    if (xNorm < 0.7) yNorm = Math.exp(2.5 * (xNorm - 0.7)); 
+                    else { let d = (xNorm - 0.7)/0.2; yNorm = Math.exp(-10 * d * d); }
+                    type = "rare_prod_temp";
+                }
+
+                // 9. Product vs pH (Fixed time) - looks like Rate vs pH
+                else if ((yVar === 'vol_prod' || yVar === 'prod_conc') && xVar === 'ph') {
+                    yNorm = Math.exp(-25 * Math.pow(xNorm - 0.5, 2));
+                    type = "rare_prod_ph";
+                }
+
+                // 10. Substrate remaining vs Temp (Inverse of Rate)
+                else if (yVar === 'sub_conc' && xVar === 'temp') {
+                    // Where rate is high, remaining S is low
+                    let rate = 0;
+                    if (xNorm < 0.7) rate = Math.exp(2.5 * (xNorm - 0.7)); 
+                    else { let d = (xNorm - 0.7)/0.2; rate = Math.exp(-10 * d * d); }
+                    yNorm = 1 - (rate * 0.9); // Invert
+                    type = "rare_sub_temp";
+                }
+
+                // 11. [S] vs [Enz] (Inverse relationship for fixed time)
+                else if (yVar === 'sub_conc' && xVar === 'enz_conc') {
+                    // More enzyme = less substrate left
+                    yNorm = Math.exp(-4 * xNorm);
+                    type = "rare_sub_enz";
+                }
+
+                else {
+                    // Generic fall back for very weird ones (like [P] vs [S])
+                    // Assume linear for P vs S (more substrate = more product if completion)
+                    if (yVar === 'prod_conc' && xVar === 'sub_conc') {
+                         yNorm = xNorm; 
+                         type = "rare_prod_sub";
+                    } else {
+                        valid = false;
+                    }
+                }
+
+                // Scale and Draw
+                if (valid) {
+                    if (yNorm > 1) yNorm = 1;
+                    if (yNorm < 0) yNorm = 0;
+
+                    let px = margin.left + (xNorm * graphW);
+                    let py = (logicalHeight - margin.bottom) - (yNorm * graphH * 0.9);
+
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+            }
+
+            if (valid) {
+                ctx.stroke();
+                return type;
+            } else {
+                return "invalid";
+            }
+        }
+
+        function updateExplanation(x, y, type) {
+            const box = document.getElementById('explanation-text');
+            let html = "";
+
+            // Helper to format text
+            const fmt = (text) => text.replace(/\./g, ""); 
+
+            if (type === "invalid") {
+                html = "<ul><li>Rare combination of variables</li><li>No standard relationship in syllabus context</li></ul>";
+            }
+            // STANDARD CASES
+            else if (y === 'rate' && x === 'sub_conc') {
+                html = `<ul>
+                    <li>Low [Substrate]: [Substrate] limiting factor; rate &uarr; proportional to [Substrate]</li>
+                    <li>High [Substrate]: active sites saturated; rate plateaus at max rate of reaction</li>
+                    <li>[Enzyme] limiting factor</li>
+                </ul>`;
+            } else if (y === 'rate' && x === 'enz_conc') {
+                html = `<ul>
+                    <li>Excess substrate: rate &uarr; proportional to [Enzyme]</li>
+                    <li>Frequency of effective collisions &uarr;</li>
+                    <li>More enzyme-substrate complexes formed per unit time</li>
+                </ul>`;
+            } else if (y === 'rate' && x === 'temp') {
+                html = `<ul>
+                    <li>Temp &uarr;: Kinetic energy &uarr;; frequency of effective collisions &uarr;</li>
+                    <li>Beyond optimum temp: high kinetic energy disrupts hydrogen/ionic/covalent bonds/hydrophobic interactions causing denaturation</li>
+                    <li>Secondary/tertiary/quaternary structure altered; active site changes conformation, substrate no longer complementary</li>
+                </ul>`;
+            } else if (y === 'rate' && x === 'ph') {
+                html = `<ul>
+                    <li>Optimum pH: max rate of reaction</li>
+                    <li>Extreme pH: alters charges on R groups in active site/substrate</li>
+                    <li>Disrupts hydrogen/ionic/covalent bonds/hydrophobic interactions causing denaturation; active site changes conformation</li>
+                </ul>`;
+            } else if ((y === 'vol_prod' || y === 'prod_conc') && x === 'time') {
+                html = `<ul>
+                    <li>Gradient at t=0: initial rate; [Substrate] highest</li>
+                    <li>Gradient &darr;: [Substrate] &darr;; [Substrate] limiting factor</li>
+                    <li>Plateau: reaction complete or equilibrium reached</li>
+                </ul>`;
+            } else if (y === 'sub_conc' && x === 'time') {
+                html = `<ul>
+                    <li>[Substrate] &darr; exponentially over time</li>
+                    <li>Frequency of effective collisions &darr;</li>
+                    <li>Rate of reaction (gradient) &darr;</li>
+                </ul>`;
+            }
+            
+            // RARE / PRELIM CASES
+            else if (type === "rare_rate_time") {
+                html = `<ul>
+                    <li>Rare combination of variables</li>
+                    <li>Rate &darr; over time as [Substrate] &darr;</li>
+                    <li>Frequency of effective collisions &darr;</li>
+                </ul>`;
+            } else if (type === "rare_prod_temp") {
+                html = `<ul>
+                    <li>Rare combination of variables (Product formed in fixed time)</li>
+                    <li>Temp &uarr;: KE &uarr;, Rate &uarr;, [Product] &uarr;</li>
+                    <li>Beyond optimum: denaturation (hydrogen/ionic/covalent bonds/hydrophobic interactions disrupted); [Product] &darr;</li>
+                </ul>`;
+            } else if (type === "rare_prod_ph") {
+                html = `<ul>
+                    <li>Rare combination of variables (Product formed in fixed time)</li>
+                    <li>Extreme pH: alters charges on R groups; disrupts bonds causing denaturation</li>
+                    <li>Active site changes conformation; [Product] &darr;</li>
+                </ul>`;
+            } else if (type === "rare_sub_temp") {
+                html = `<ul>
+                    <li>Rare combination of variables (Substrate remaining after fixed time)</li>
+                    <li>Optimum temp: Max rate -> Most substrate used -> Lowest [Substrate] remaining</li>
+                    <li>Denaturation: Reaction stops -> High [Substrate] remaining</li>
+                </ul>`;
+            } else if (type === "rare_sub_enz") {
+                html = `<ul>
+                    <li>Rare combination of variables (Substrate remaining vs [Enzyme])</li>
+                    <li>[Enzyme] &uarr;: Rate &uarr;</li>
+                    <li>More substrate converted per unit time; [Substrate] remaining &darr;</li>
+                </ul>`;
+            } else if (type === "rare_prod_sub") {
+                html = `<ul>
+                    <li>Rare combination of variables</li>
+                    <li>Assuming reaction goes to completion: [Product] formed is directly proportional to initial [Substrate]</li>
+                </ul>`;
+            }
+
+            // Global cleanup of full stops just in case
+            box.innerHTML = html.replace(/\./g, "");
+        }
+
+        // Init
+        updateInteractive();
+    </script>
+</body>
+</html>
